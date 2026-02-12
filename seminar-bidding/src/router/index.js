@@ -1,0 +1,102 @@
+import { createRouter, createWebHistory } from "vue-router";
+import { db } from "../firebase";
+import { doc, getDoc } from "firebase/firestore";
+import { waitForAuth } from "./authReady";
+
+import Login from "../pages/Login.vue";
+import Register from "../pages/Register.vue";
+import Seminars from "../pages/Seminars.vue";
+import SeminarDetails from "../pages/SeminarApply.vue";
+import SeminarPreview from "../pages/SeminarPreview.vue";
+import StudentApplications from "../pages/StudentApplications.vue";
+import ProfessorDashboard from "../pages/ProfessorDashboard.vue";
+import CreateDiplomaTopic from "../pages/CreateDiplomaTopic.vue";
+import SeminarApplications from "../pages/SeminarApplications.vue";
+
+const routes = [
+    { path: "/login", component: Login },
+    { path: "/register", component: Register },
+
+    {
+        path: "/seminars",
+        component: Seminars,
+        meta: { requiresAuth: true, role: "student" },
+    },
+    {
+        path: "/seminars/:id",
+        component: SeminarPreview,
+        meta: { requiresAuth: true, role: "student" },
+    },
+    {
+        path: "/seminars/:id/apply",
+        component: SeminarDetails, // твојот apply view
+        meta: { requiresAuth: true, role: "student" },
+    },
+
+    {
+        path: "/seminars/:id/applications",
+        component: SeminarApplications,
+        meta: { requiresAuth: true, role: "professor" },
+    },
+    {
+        path: "/my-applications",
+        component: StudentApplications,
+        meta: { requiresAuth: true, role: "student" },
+    },
+    {
+        path: "/professor",
+        component: ProfessorDashboard,
+        meta: { requiresAuth: true, role: "professor" },
+    },
+    {
+        path: "/professor/create",
+        component: CreateDiplomaTopic,
+        meta: { requiresAuth: true, role: "professor" },
+    },
+
+
+    { path: "/:pathMatch(.*)*", redirect: "/register" },
+];
+
+const router = createRouter({
+    history: createWebHistory(),
+    routes,
+});
+
+router.beforeEach(async (to, from, next) => {
+    const user = await waitForAuth();
+
+    // 1️⃣ Route бара auth, а нема логираn user
+    if (to.meta.requiresAuth && !user) {
+        return next("/login");
+    }
+
+    // Ако нема логираn user и рутата не бара auth → пушти
+    if (!user) {
+        return next();
+    }
+
+    // 2️⃣ Провери Firestore профил
+    const snap = await getDoc(doc(db, "users", user.uid));
+
+    // Ако нема profile → дозволи САМО register
+    if (!snap.exists()) {
+        if (to.path !== "/register") {
+            return next("/register");
+        }
+        return next();
+    }
+
+    // 3️⃣ Role-based access
+    if (to.meta.role) {
+        const role = snap.data().role;
+        if (role !== to.meta.role) {
+            return next("/login");
+        }
+    }
+
+    next();
+});
+
+
+export default router;
